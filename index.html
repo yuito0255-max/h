@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>超軽量 WebRTC ビデオ通話</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; max-width: 800px; margin: auto; }
+    .videos { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 15px; }
+    video { width: 100%; max-width: 380px; background: #222; border-radius: 8px; }
+    .controls { margin: 15px 0; display: flex; gap: 10px; flex-wrap: wrap; }
+    input { padding: 8px; font-size: 16px; width: 220px; }
+    button { padding: 8px 16px; font-size: 16px; cursor: pointer; border-radius: 4px; border: 1px solid #ccc; }
+    button.off { background-color: #ffdddd; border-color: #ff8888; color: #a00; }
+    button.end { background-color: #d9534f; border-color: #d43f3a; color: white; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <h2>超軽量 WebRTC ビデオ通話</h2>
+  <p>あなたのID: <strong id="my-id">取得中...</strong></p>
+
+  <div class="controls">
+    <input type="text" id="remote-id" placeholder="相手のIDを入力">
+    <button id="call-btn">発信する</button>
+    <button id="end-btn" class="end" disabled>通話終了</button>
+  </div>
+
+  <div class="controls">
+    <button id="toggle-video-btn">カメラ: ON</button>
+    <button id="toggle-audio-btn">マイク: ON</button>
+  </div>
+
+  <div class="videos">
+    <div>
+      <p>自分の映像</p>
+      <video id="local-video" autoplay muted playsinline></video>
+    </div>
+    <div>
+      <p>相手の映像</p>
+      <video id="remote-video" autoplay playsinline></video>
+    </div>
+  </div>
+
+  <script>
+    const s = document.createElement('script');
+    s.src = 'https://' + 'https://unpkg.com';
+    s.onload = initApp;
+    document.head.appendChild(s);
+
+    function initApp() {
+      const myIdEl = document.getElementById('my-id');
+      const remoteIdInput = document.getElementById('remote-id');
+      const callBtn = document.getElementById('call-btn');
+      const endBtn = document.getElementById('end-btn');
+      const toggleVideoBtn = document.getElementById('toggle-video-btn');
+      const toggleAudioBtn = document.getElementById('toggle-audio-btn');
+      const localVideo = document.getElementById('local-video');
+      const remoteVideo = document.getElementById('remote-video');
+
+      let localStream;
+      let currentCall = null;
+      const peer = new Peer();
+
+      navigator.mediaDevices.getUserMedia({ video: true, audio: true })
+        .then(stream => {
+          localStream = stream;
+          localVideo.srcObject = stream;
+        })
+        .catch(err => alert('カメラ・マイクの許可が必要です: ' + err));
+
+      peer.on('open', id => {
+        myIdEl.textContent = id;
+      });
+
+      function setupCallEvents(call) {
+        currentCall = call;
+        callBtn.disabled = true;
+        endBtn.disabled = false;
+
+        call.on('stream', remoteStream => {
+          remoteVideo.srcObject = remoteStream;
+        });
+
+        call.on('close', () => {
+          cleanupCall();
+        });
+      }
+
+      function cleanupCall() {
+        remoteVideo.srcObject = null;
+        currentCall = null;
+        callBtn.disabled = false;
+        endBtn.disabled = true;
+      }
+
+      peer.on('call', call => {
+        call.answer(localStream);
+        setupCallEvents(call);
+      });
+
+      callBtn.addEventListener('click', () => {
+        const remoteId = remoteIdInput.value.trim();
+        if (!remoteId || !localStream) return;
+
+        const call = peer.call(remoteId, localStream);
+        setupCallEvents(call);
+      });
+
+      endBtn.addEventListener('click', () => {
+        if (currentCall) {
+          currentCall.close();
+          cleanupCall();
+        }
+      });
+
+      toggleVideoBtn.addEventListener('click', () => {
+        if (!localStream) return;
+        const videoTrack = localStream.getVideoTracks()[0];
+        if (videoTrack) {
+          videoTrack.enabled = !videoTrack.enabled;
+          toggleVideoBtn.textContent = videoTrack.enabled ? 'カメラ: ON' : 'カメラ: OFF';
+          toggleVideoBtn.classList.toggle('off', !videoTrack.enabled);
+        }
+      });
+
+      toggleAudioBtn.addEventListener('click', () => {
+        if (!localStream) return;
+        const audioTrack = localStream.getAudioTracks()[0];
+        if (audioTrack) {
+          audioTrack.enabled = !audioTrack.enabled;
+          toggleAudioBtn.textContent = audioTrack.enabled ? 'マイク: ON' : 'マイク: OFF';
+          toggleAudioBtn.classList.toggle('off', !audioTrack.enabled);
+        }
+      });
+    }
+  </script>
+</body>
+</html>
