@@ -44,7 +44,7 @@ button{width:100%;padding:14px;font-size:16px;font-weight:bold;border:none;borde
 <div id="ov-rej" class="ov" style="background:#781414"><h1>⚠️ ご注文が拒否されました</h1><p id="rej-m"></p><button style="max-width:220px" onclick="this.parentElement.style.display='none'">閉じる</button></div>
 
 <script type="module">
-const u='https://www.'+'https://gstatic.com';
+const u='https://www.'+'gstatic.com'+'/firebasejs/10.12.2/';
 const {initializeApp}=await import(u+'firebase-app.js');
 const {getDatabase,ref,push,set,onValue,update}=await import(u+'firebase-database.js');
 const db=getDatabase(initializeApp({
