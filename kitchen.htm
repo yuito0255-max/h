@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>キッチン管理画面</title>
+<style>
+body{font-family:sans-serif;margin:0;padding:15px;background:#1e2229;color:#f1f3f5}
+.hd{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;background:#2b303b;padding:15px;border-radius:10px;margin-bottom:15px}
+button{padding:10px 14px;font-size:14px;font-weight:bold;border:none;border-radius:6px;cursor:pointer;color:#fff;background:#495057}
+.away.on{background:#e03131}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:15px}
+.card{background:#2b303b;border-radius:10px;padding:15px;border:2px solid #3b4252}.card.call{border-color:#ff9800}
+.sh{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #495057;padding-bottom:8px;margin-bottom:10px}
+.row{background:#343a46;padding:10px;border-radius:6px;margin-bottom:8px}.acts{display:flex;gap:8px;margin-top:8px}
+.bdg{padding:4px 8px;border-radius:4px;font-size:12px;font-weight:bold;color:#000;cursor:pointer}
+.talk-bar{display:none;background:#e67700;color:#fff;padding:12px;border-radius:8px;margin-bottom:15px;justify-content:space-between;align-items:center}
+</style>
+</head>
+<body>
+<div class="hd">
+  <div><h2 style="margin:0 0 5px">🍳 キッチン管理画面</h2>
+    <div style="font-size:20px;font-weight:bold;color:#4dabf7">今日の売上: <span id="sal">0</span> 円
+      <button style="font-size:12px;margin-left:8px" onclick="rsal()">リセット</button>
+    </div>
+  </div>
+  <button id="ab" class="away" style="font-size:16px;padding:12px 16px" onclick="taw()">スタッフ不在: OFF</button>
+</div>
+<div id="tbar" class="talk-bar">
+  <strong id="tmsg">🗣️ 強制通話中...</strong>
+  <audio id="kau" autoplay playsinline></audio>
+  <button style="background:#c92a2a" onclick="hangup()">通話を切る</button>
+</div>
+<div id="box" class="grid">現在アクティブなお席はありません</div>
+
+<script type="module">
+const u='https://www.'+'gstatic.com'+'/firebasejs/10.12.2/';
+const {initializeApp}=await import(u+'firebase-app.js');
+const {getDatabase,ref,onValue,update,remove,get,set}=await import(u+'firebase-database.js');
+const ps=document.createElement('script');ps.src='https://unpkg.'+'com/peerjs@1.5.4/dist/peerjs.min.js';
+let peer=null;ps.onload=()=>{peer=new Peer();};document.head.appendChild(ps);
+
+const db=getDatabase(initializeApp({
+  apiKey:"AIzaSyCwm4HkgcZy6nAq95JFFKHIr2fTsDs7qxM",
+  authDomain:"resutoran-950fb."+"firebaseapp.com",
+  databaseURL:"https://resutoran-950fb-default-rtdb."+"firebaseio.com",
+  projectId:"resutoran-950fb"
+}));
+let aw=false,sd={},od={},curCall=null,locSt=null,talkSeat="";
+
+window.taw=()=>set(ref(db,'system/staffAway'),!aw);
+onValue(ref(db,'system/staffAway'),s=>{aw=s.val()===true;const b=document.getElementById('ab');b.textContent=aw?"🚨 スタッフ不在中(タップ解除)":"スタッフ不在: OFF";b.classList.toggle('on',aw);});
+onValue(ref(db,'system/todaySales'),s=>document.getElementById('sal').textContent=(s.val()||0).toLocaleString());
+window.rsal=()=>{if(confirm("売上を0円にしますか？"))set(ref(db,'system/todaySales'),0);};
+window.cc=(id)=>update(ref(db,'seats/'+id),{calling:false});
+
+window.forceCall=async(id,pid)=>{
+  if(!peer||!pid)return alert("相手端末が通話待機できていません（注文側を再読み込みしてください）");
+  try{
+    locSt=await navigator.mediaDevices.getUserMedia({audio:true});
+    const c=peer.call(pid,locSt);curCall=c;talkSeat=id;
+    document.getElementById('tbar').style.display='flex';
+    document.getElementById('tmsg').textContent=`🗣️ 「${id}」と強制通話中です（お話しください）`;
+    c.on('stream',rs=>{document.getElementById('kau').srcObject=rs;});
+    c.on('close',()=>hangup());
+  }catch(e){alert("キッチンのマイク許可が必要です");}
+};
+
+window.hangup=()=>{
+  if(curCall){curCall.close();curCall=null;}
+  if(locSt){locSt.getTracks().forEach(tr=>tr.stop());locSt=null;}
+  document.getElementById('tbar').style.display='none';
+  if(talkSeat){update(ref(db,'seats/'+talkSeat),{calling:false});talkSeat="";}
+};
+
+window.st=async(oid,v,p)=>{
+  await update(ref(db,'orders/'+oid),{status:v});
+  if(v==='done'){const s=await get(ref(db,'system/todaySales'));await set(ref(db,'system/todaySales'),(s.val()||0)+p);}
+};
+window.reg=(id,n)=>{update(ref(db,'seats/'+id),{registerNo:n,checkoutRequest:false});alert(id+"に"+n+"番レジを案内しました");};
+window.rst=async(id)=>{
+  if(!confirm(id+"を退店・画面リセットしますか？"))return;
+  Object.entries(od).forEach(([k,v])=>{if(v.seat===id)remove(ref(db,'orders/'+k));});
+  await update(ref(db,'seats/'+id),{resetFlag:true});
+  setTimeout(()=>remove(ref(db,'seats/'+id)),1500);
+};
+onValue(ref(db,'seats'),s=>{sd=s.val()||{};ren();});
+onValue(ref(db,'orders'),s=>{od=s.val()||{};ren();});
+
+function ren(){
+  const bx=document.getElementById('box');bx.innerHTML="";
+  const ks=Object.keys(sd);if(!ks.length){bx.innerHTML="現在アクティブなお席はありません";return;}
+  ks.forEach(id=>{
+    const s=sd[id],c=document.createElement('div');c.className='card'+(s.calling?' call':'');
+    let bg=(s.calling?`<span class="bdg" style="background:#ff9800" onclick="cc('${id}')">🔔呼出中(消す)</span> `:'')+(s.checkoutRequest?`<span class="bdg" style="background:#40c057">💴会計希望</span>`:'');
+    let h=`<div class="sh"><div><strong style="font-size:20px">${s.seat}</strong>（${s.name}様）</div><div>${bg}</div></div>`,tot=0,cnt=0;
+    h+=`<button style="width:100%;background:#f59f00;color:#000;margin-bottom:10px;font-size:15px" onclick="forceCall('${id}','${s.peerId||''}')">📞 強制通話する（自動応答）</button>`;
+    Object.entries(od).forEach(([k,o])=>{
+      if(o.seat!==id)return;cnt++;if(o.status!=='rejected')tot+=o.price;
+      const st=o.status==='done'?'[提供済]':(o.status==='rejected'?'[拒否済]':'[未提供]');
+      h+=`<div class="row"><div>${st} <strong>${o.text}</strong></div><div style="font-size:13px;color:#ccc">${o.typeLabel}×${o.qty}＝${o.price}円</div>${o.status==='ordered'?`<div class="acts"><button style="background:#2f9e44;flex:1" onclick="st('${k}','done',${o.price})">✅提供完了</button><button style="background:#e03131;flex:1" onclick="st('${k}','rejected',${o.price})">❌拒否</button></div>`:''}</div>`;
+    });
+    if(!cnt)h+=`<p style="color:#888;font-size:14px">注文なし</p>`;
+    h+=`<div style="border-top:1px solid #495057;padding-top:10px;margin-top:10px"><div style="font-weight:bold;margin-bottom:8px">合計: ${tot.toLocaleString()} 円</div><div class="acts"><button style="background:#1971c2;flex:1" onclick="reg('${id}','1')">1番レジ</button><button style="background:#1971c2;flex:1" onclick="reg('${id}','2')">2番レジ</button><button style="background:#1971c2;flex:1" onclick="reg('${id}','3')">3番レジ</button></div><button style="width:100%;margin-top:8px" onclick="rst('${id}')">🔄 退店・注文側リセット</button></div>`;
+    c.innerHTML=h;bx.appendChild(c);
+  });
+}
+</script>
+</body>
+</html>
